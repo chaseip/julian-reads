@@ -1,8 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
+import App from './App'
 
-// No StrictMode: its dev-only double-invocation of effects starts a throwaway trial and
-// speaks a second prompt over the first, cutting off the audio. Production never double-invokes,
-// so this keeps dev behaviour identical to production for the audio-gated trial flow.
+// No StrictMode: in development it runs effects twice, which speaks each prompt over itself.
 createRoot(document.getElementById('root')!).render(<App />)
