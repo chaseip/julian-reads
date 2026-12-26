@@ -1,20 +1,21 @@
 import { play, clip, stop } from '../lib/audio'
-import { activeWords, CHOICES, NEEDED, WINDOW, wordState, type Learner } from '../lib/lesson'
-import { resetProgress, setData, useData, type Voice } from '../lib/store'
-import { WORD_GROUPS, ALL_WORDS } from '../lib/words'
+import { activeItems, CHOICES, itemState, NEEDED, WINDOW, type Learner } from '../lib/lesson'
+import { practising, resetProgress, setData, useData, type Mode, type Voice } from '../lib/store'
+import { ALL_WORDS, LETTERS, WORD_GROUPS } from '../lib/words'
 
-const HELP = ['Tracing over letters', 'Copying the word', 'Building after a look', 'Building from sound only']
+const HELP = ['Meeting it', 'Matching it', 'Finding it among 3', 'Finding it among 4']
 
 function status(l: Learner, w: string, active: boolean) {
-  const s = wordState(l, w)
+  const s = itemState(l, w)
   if (s.known) return 'Knows it'
   if (s.lastStep < 0) return active ? 'Up next' : 'Not started'
   return HELP[s.level]
 }
 
 export function GrownUps({ onExit }: { onExit: () => void }) {
-  const { learner, on, voice, rate } = useData()
-  const active = activeWords(learner, on)
+  const data = useData()
+  const { learner, on, mode, voice, rate } = data
+  const active = activeItems(learner, practising(data))
   const checks = Object.values(learner.words).flatMap(s => s.checks.slice(-WINDOW))
   const right = checks.filter(c => c.ok).length
 
@@ -31,19 +32,38 @@ export function GrownUps({ onExit }: { onExit: () => void }) {
         <h2>Is he reading or guessing?</h2>
         <p className="big">{checks.length ? `${right} of ${checks.length} recent checks right` : 'No checks yet'}</p>
         <p>
-          In a check he hears a word and finds it among {CHOICES} written words, with no hints. Pure guessing gets
-          about 1 in {CHOICES}. A word counts as known after {NEEDED} of its last {WINDOW} checks are right, on at least two days.
+          In a check he hears a letter or word and finds it among {CHOICES}, with no hints. Pure guessing gets
+          about 1 in {CHOICES}. It counts as known after {NEEDED} of its last {WINDOW} checks are right, on at least two days.
         </p>
       </section>
 
       <section>
+        <h2>Practice</h2>
+        <div className="seg">
+          {([['both', 'Words and letters'], ['words', 'Words only'], ['letters', 'Letters only']] as [Mode, string][]).map(([m, title]) => (
+            <button key={m} aria-pressed={mode === m} onClick={() => setData({ mode: m })}>{title}</button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2>Letters</h2>
+        <p>Two at a time, starting with his name. Green means he knows it; outlined means he is learning it.</p>
+        <div className="letterlist">
+          {LETTERS.map(c => (
+            <span key={c} className={itemState(learner, c).known ? 'known' : active.includes(c) ? 'active' : ''}>{c}</span>
+          ))}
+        </div>
+      </section>
+
+      <section>
         <h2>Words</h2>
-        <p>He works on three at a time, from the top. Untick a word to skip it.</p>
+        <p>Two at a time, from the top. Untick a word to skip it.</p>
         {WORD_GROUPS.map(g => (
           <div key={g.id} className="group">
             <h3>{g.title}</h3>
             {g.words.map(w => {
-              const recent = wordState(learner, w).checks.slice(-WINDOW)
+              const recent = itemState(learner, w).checks.slice(-WINDOW)
               return (
                 <label key={w} className={active.includes(w) ? 'active' : ''}>
                   <input type="checkbox" checked={on.includes(w)} onChange={() => toggle(w)} />

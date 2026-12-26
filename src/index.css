@@ -36,31 +36,28 @@ button:focus-visible, input:focus-visible { outline: 4px solid #1c6fc4; outline-
 .model { font-size: min(19vmin, calc((100vw - 28vmin - 40px) / var(--n) / .82)); font-weight: 700; letter-spacing: .06em; line-height: 1; }
 .picture { height: 26dvh; max-width: 60vw; animation: appear .25s ease-out; }
 
-.slots, .tiles { display: flex; justify-content: center; gap: min(1.6vw, 14px); }
-.tiles { flex-wrap: wrap; row-gap: 14px; }
-/* Boxes and tiles share one size so a letter looks the same in both places. */
-.slot, .tile {
-  --s: min(calc((100vw - 40px) / var(--n) - 1.6vw), 17vmin, 140px);
-  width: var(--s); height: calc(var(--s) * 1.15); border-radius: 18px; display: grid; place-items: center;
-  font-size: calc(var(--s) * .72); font-weight: 700; line-height: 1;
-}
-.slot { border: 4px dashed var(--line); }
-.slot.next { border: 5px solid var(--ink); }
-.slot.filled { border: 4px solid transparent; background: var(--card); }
-.slots.done .slot { background: var(--soft); color: var(--go); }
-.ghost { opacity: .22; }
-.tile { background: var(--ink); color: #fff; }
-.tile:active { background: #33505f; }
-.tile.used { visibility: hidden; }
-.tile.wrong { animation: shake .35s; }
-.tile.hint { outline: 9px solid var(--hint); }
-.waiting { opacity: .35; }
+.meet { flex: 1; width: 100%; max-width: 1100px; min-height: 0; background: var(--card); border: 5px solid var(--ink); border-radius: 36px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; font-weight: 700; line-height: 1; }
+.meet .picture { height: 34dvh; }
+.meet b { font-weight: 700; font-size: min(24vmin, calc((100vw - 90px) / var(--n) / .84)); }
+.meet.letter b { font-size: 50vmin; }
+.meet.done { background: var(--soft); border-color: var(--go); }
 
 .choices { flex: 1; width: 100%; max-width: 1100px; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 20px; }
-.choice { background: var(--card); border: 4px solid var(--line); border-radius: 28px; font-size: min(7.4vw, 13vmin); font-weight: 700; letter-spacing: .03em; }
+.choice { background: var(--card); border: 4px solid var(--line); border-radius: 28px; font-size: min(6.4vw, 12vmin); line-height: 1.1; font-weight: 700; letter-spacing: .03em; }
 .choice:active { background: #ece7d9; }
 .choice.answer { background: var(--soft); border-color: var(--go); color: var(--go); }
 .choice.faded { opacity: .25; }
+
+.choices.three { grid-template-columns: 1fr; }
+.choices.three .choice { font-size: 12vmin; line-height: 1; }
+.choices.three.letters { grid-template-columns: repeat(3, 1fr); }
+.choices.letters .choice, .choices.three.letters .choice { font-size: 22vmin; line-height: 1; }
+.choice { min-width: 0; min-height: 0; overflow: hidden; }
+.choice .picture { display: block; height: 100%; width: 100%; max-width: none; padding: 1.5vmin; animation: none; }
+.waiting { visibility: hidden; }
+@media (orientation: portrait) {
+  .choices.three.letters { grid-template-columns: 1fr; }
+}
 
 .finish { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; font-size: 14vmin; font-weight: 700; }
 .finish svg { width: 42vmin; }
@@ -75,9 +72,10 @@ button:focus-visible, input:focus-visible { outline: 4px solid #1c6fc4; outline-
 .group label.active { background: var(--soft); }
 .group input { width: 24px; height: 24px; accent-color: var(--go); flex: none; } .group b { width: 116px; } .group span { flex: 1; }
 .group em { font-style: normal; white-space: nowrap; color: #4d5860; }
-.seg { display: flex; gap: 10px; margin: 10px 0; } .seg button[aria-pressed=true] { background: var(--go); color: #fff; }
+.letterlist { display: flex; flex-wrap: wrap; gap: 8px; } .letterlist span { width: 46px; height: 46px; border-radius: 10px; display: grid; place-items: center; background: #e6e1d2; font-weight: 700; font-size: 22px; }
+.letterlist .known { background: var(--go); color: #fff; } .letterlist .active { outline: 3px solid var(--go); }
+.seg { flex-wrap: wrap; display: flex; gap: 10px; margin: 10px 0; } .seg button[aria-pressed=true] { background: var(--go); color: #fff; }
 .danger { color: #a3121d; margin: 28px 0; }
 
-@keyframes shake { 20%, 60% { transform: translateX(-9px) } 40%, 80% { transform: translateX(9px) } }
 @keyframes appear { from { transform: scale(.85); opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important } }

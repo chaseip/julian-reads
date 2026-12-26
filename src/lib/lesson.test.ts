@@ -1,92 +1,89 @@
 import { describe, expect, it } from 'vitest'
 import * as L from './lesson'
-import { ALL_WORDS, DEFAULT_ON } from './words'
+import { ALL_WORDS, DEFAULT_ON, isLetter, LETTERS } from './words'
 
+const ON = [...DEFAULT_ON, ...LETTERS]
 const fresh = (): L.Learner => ({ words: {}, steps: 0 })
 const day = (n: number) => `2026-1-${n}`
 
-// Plays whole lessons with a given learner and returns what the app ends up believing.
-function simulate(days: number, build: () => number, check: () => boolean) {
+// Plays whole lessons; `answer` returns whether he is right on the first tap.
+function simulate(days: number, answer: (s: L.Step) => boolean, on = ON) {
   let l = fresh(), checks = 0, right = 0
+  const kinds = new Set<string>()
   for (let d = 1; d <= days; d++) {
     let last: string | null = null
     for (let i = 0; i < L.LESSON_STEPS; i++) {
-      const s: L.Step = L.nextStep(l, DEFAULT_ON, last)!
-      last = s.word
-      if (s.kind === 'build') l = L.recordBuild(l, s.word, build(), false)
-      else { const ok = check(); checks++; if (ok) right++; l = L.recordCheck(l, s.word, ok, day(d)) }
+      const s: L.Step = L.nextStep(l, on, last, DEFAULT_ON)!
+      if (s.item === last) throw new Error(`${s.item} twice in a row`)
+      if (!s.choices.includes(s.item)) throw new Error('answer missing')
+      last = s.item
+      kinds.add(s.kind)
+      const ok = s.kind === 'meet' || answer(s)
+      if (s.check) { checks++; if (ok) right++ }
+      l = L.record(l, s, ok, day(d))
     }
   }
-  return { known: Object.values(l.words).filter(w => w.known).length, checks, right }
+  return { known: Object.keys(l.words).filter(w => l.words[w].known), checks, right, kinds }
 }
 
 describe('steps', () => {
-  it('starts with one of three words, with the most help', () => {
-    const s = L.nextStep(fresh(), DEFAULT_ON, null)!
-    expect(s).toMatchObject({ kind: 'build', word: 'STOP', level: 0 })
-    expect(L.activeWords(fresh(), DEFAULT_ON)).toHaveLength(3)
+  it('starts by showing one word, then one letter of his name, with nothing to get wrong', () => {
+    const a = L.nextStep(fresh(), ON, null)!
+    expect(a).toMatchObject({ kind: 'meet', item: 'STOP', choices: ['STOP'] })
+    expect(L.nextStep(L.record(fresh(), a, true, day(1)), ON, 'STOP')).toMatchObject({ kind: 'meet', item: 'J' })
   })
-  it('never repeats a word back to back', () => {
-    let l = fresh(), last: string | null = null
-    for (let i = 0; i < 200; i++) {
-      const s: L.Step = L.nextStep(l, DEFAULT_ON, last)!
-      expect(s.word).not.toBe(last)
-      last = s.word
-      l = s.kind === 'build' ? L.recordBuild(l, s.word, 0, false) : L.recordCheck(l, s.word, true, day(1 + i % 9))
-    }
-  })
-  it('still works with a single word, and with every word known', () => {
-    expect(L.nextStep(fresh(), ['STOP'], 'STOP')?.word).toBe('STOP')
-    const known = { ...L.newWord(), known: true }
-    expect(L.nextStep({ steps: 0, words: { STOP: known, EXIT: known } }, ['STOP', 'EXIT'], 'STOP'))
-      .toMatchObject({ kind: 'check', word: 'EXIT' })
+  it('works for words only, letters only, one word, and everything known', () => {
+    expect(simulate(10, () => true, DEFAULT_ON).known.some(isLetter)).toBe(false)
+    expect(simulate(10, () => true, LETTERS).known.every(isLetter)).toBe(true)
+    expect(L.nextStep(fresh(), ['STOP'], 'STOP')?.item).toBe('STOP')
+    const known = { ...L.newItem(), known: true }
+    expect(L.nextStep({ steps: 0, words: { STOP: known, EXIT: known } }, ['STOP', 'EXIT'], 'STOP')).toMatchObject({ kind: 'find', item: 'EXIT' })
   })
 })
 
-describe('tiles and choices', () => {
-  it.each(ALL_WORDS)('%s can always be built and is never pre-spelled', w => {
-    for (const level of [0, 1, 2, 3] as L.Level[]) for (let i = 0; i < 20; i++) {
-      const t = L.makeTiles(w, level)
-      for (const c of w) expect(t.filter(x => x === c)).toHaveLength([...w].filter(x => x === c).length)
-      expect(t.join('').startsWith(w)).toBe(false)
-      if (level >= 2) expect(t.length).toBeGreaterThanOrEqual(5)
+describe('choices', () => {
+  it.each([...ALL_WORDS, ...LETTERS])('%s: enough different choices, same type, no sound-alike letters', i => {
+    for (const [n, hard] of [[3, false], [4, true]] as [number, boolean][]) for (let k = 0; k < 20; k++) {
+      const c = L.makeChoices(i, n, hard, fresh(), ON)
+      expect(new Set(c).size).toBe(n)
+      expect(c).toContain(i)
+      expect(c.every(x => isLetter(x) === isLetter(i))).toBe(true)
+      expect(c.some(x => x !== i && L.soundsAlike(x, i))).toBe(false)
     }
-  })
-  it.each(ALL_WORDS)('%s gets four different choices including itself', w => {
-    const c = L.makeChoices(w, fresh(), DEFAULT_ON)
-    expect(new Set(c).size).toBe(4)
-    expect(c).toContain(w)
   })
 })
 
 describe('progress', () => {
-  it('fades help after two clean builds and restores it after mistakes', () => {
-    let l = L.recordBuild(L.recordBuild(fresh(), 'STOP', 0, false), 'STOP', 0, false)
-    expect(l.words.STOP.level).toBe(1)
-    expect(L.recordBuild(l, 'STOP', 2, false).words.STOP.level).toBe(0)
-    l = L.recordBuild(l, 'STOP', 0, true) // peeking is allowed but does not count
-    expect(l.words.STOP).toMatchObject({ level: 1, streak: 0 })
+  const at = (level: L.Level, extra = {}): L.Learner => ({ steps: 9, words: { STOP: { ...L.newItem(), level, ...extra } } })
+  const find = (check: boolean): L.Step => ({ kind: 'find', item: 'STOP', choices: [], correction: false, check })
+  it('gives more help after two misses, and corrections never score', () => {
+    const once = L.record(at(2), find(false), false, day(1))
+    expect(once.words.STOP.level).toBe(2)
+    expect(L.record(once, find(false), false, day(1)).words.STOP.level).toBe(1)
+    const l = at(2)
+    expect(L.record(l, L.correctionStep('STOP', l, ON), true, day(1))).toBe(l)
   })
-  it('needs two days before a word is known, and a later miss undoes it', () => {
+  it('needs two days before an item is known, and a later miss undoes it', () => {
     const ok = (d: number, n: number) => Array.from({ length: n }, () => ({ day: day(d), ok: true }))
     expect(L.meetsKnown(ok(1, 6))).toBe(false)
     expect(L.meetsKnown([...ok(1, 3), ...ok(2, 3)])).toBe(true)
-    const l = { steps: 9, words: { STOP: { ...L.newWord(), known: true, level: 3 as const } } }
-    expect(L.recordCheck(l, 'STOP', false, day(3)).words.STOP).toMatchObject({ known: false, level: 2 })
+    expect(L.record(at(3, { known: true }), find(true), false, day(3)).words.STOP).toMatchObject({ known: false, level: 2 })
   })
 })
 
 describe('guessing does not look like reading', () => {
-  it('credits almost nothing to a learner who guesses on every check', () => {
-    // Generous to the guesser: every build is clean, so he reaches as many checks as possible.
-    const runs = Array.from({ length: 200 }, () => simulate(30, () => 0, () => Math.random() < 1 / L.CHOICES))
-    const rate = runs.reduce((a, r) => a + r.right, 0) / runs.reduce((a, r) => a + r.checks, 0)
-    const known = runs.reduce((a, r) => a + r.known, 0) / runs.length
-    console.info(`guesser: ${(rate * 100).toFixed(0)}% of checks right, ${known.toFixed(2)} words known after 30 days`)
-    expect(rate).toBeLessThan(0.3)
+  it('credits almost nothing to a learner who taps at random', () => {
+    // Generous to the guesser: he can match by eye and only guesses when he has to know the item.
+    const runs = Array.from({ length: 200 }, () => simulate(30, s => s.kind === 'match' || Math.random() < 1 / s.choices.length))
+    const known = runs.reduce((a, r) => a + r.known.length, 0) / runs.length
+    console.info(`guesser: ${known.toFixed(2)} known after 30 days`)
     expect(known).toBeLessThan(0.75)
   })
-  it('moves a learner who can read steadily through the words', () => {
-    expect(simulate(30, () => 0, () => true).known).toBeGreaterThanOrEqual(9)
+  it('moves a learner who recognises them steadily through words and letters', () => {
+    const r = simulate(30, () => true)
+    console.info(`reader: ${r.known.length} known after 30 days: ${r.known.join(' ')}`)
+    expect(r.known.filter(isLetter).length).toBeGreaterThanOrEqual(4)
+    expect(r.known.filter(i => !isLetter(i)).length).toBeGreaterThanOrEqual(4)
+    expect([...r.kinds].sort()).toEqual(['find', 'match', 'meet', 'sign'])
   })
 })

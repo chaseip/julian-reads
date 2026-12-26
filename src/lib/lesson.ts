@@ -1,44 +1,45 @@
 // The teaching rules. Pure functions only: no React, no audio, no storage.
 //
-// Two kinds of step:
-//   build - he makes the word from letter tiles. Help fades as `level` rises.
-//   check - he hears a word and finds it among four written words, with no hints.
+// Nothing here asks him to spell. An item is a letter or a sight word, and he learns to recognise it:
+//   meet  - one item on the screen. He hears it and taps it. He cannot get it wrong.
+//   match - the item is shown; he taps the same one below. Needs looking, not reading.
+//   find  - he only hears it, and picks it out from 3, later 4.
+//   sign  - he hears it and picks out the real sign.
 //
-// Only checks decide whether a word is known, and the bar is far above what guessing reaches.
-import { ALL_WORDS } from './words'
+// Only a find among 4 is a check, and only checks decide whether an item is known.
+import { ALL_WORDS, isLetter, LETTERS } from './words'
 
 export type Level = 0 | 1 | 2 | 3
-// 0: faint letters in the boxes   1: word shown above
-// 2: word shown, then hidden      3: heard only
+// 0 meet   1 match   2 find among 3 that look different   3 find among 4 that look alike
 
 export interface Check { day: string; ok: boolean }
+export type Kind = 'meet' | 'match' | 'find' | 'sign'
 
-export interface WordState {
+export interface ItemState {
   level: Level
-  streak: number // clean builds in a row at this level
+  streak: number // right first time in a row at this level
+  misses: number // wrong in a row at this level
   checks: Check[] // most recent last
   known: boolean
   lastStep: number // step counter when last practised, so the least recent goes next
-  lastKind: 'build' | 'check' | null
+  lastKind: Kind | null
 }
 
-export type Step =
-  | { kind: 'build'; word: string; level: Level; tiles: string[]; correction: boolean }
-  | { kind: 'check'; word: string; choices: string[] }
+export interface Step { kind: Kind; item: string; choices: string[]; correction: boolean; check: boolean }
+export interface Learner { words: Record<string, ItemState>; steps: number }
 
-export interface Learner { words: Record<string, WordState>; steps: number }
-
-export const ACTIVE_WORDS = 3
+export const ACTIVE = 2 // new words at a time, and new letters at a time
 export const CHOICES = 4
 export const LESSON_STEPS = 10
 export const WINDOW = 6
 export const NEEDED = 5
 const KEEP_CHECKS = 40
+const TO_LEVEL_UP = [1, 2, 3] // right first time in a row, by level
 
-export const newWord = (): WordState =>
-  ({ level: 0, streak: 0, checks: [], known: false, lastStep: -1, lastKind: null })
+export const newItem = (): ItemState =>
+  ({ level: 0, streak: 0, misses: 0, checks: [], known: false, lastStep: -1, lastKind: null })
 
-export const wordState = (l: Learner, w: string): WordState => l.words[w] ?? newWord()
+export const itemState = (l: Learner, i: string): ItemState => l.words[i] ?? newItem()
 
 export type Rng = () => number
 
@@ -51,59 +52,65 @@ export function shuffle<T>(xs: T[], rng: Rng = Math.random): T[] {
   return a
 }
 
-export function activeWords(l: Learner, on: string[]): string[] {
-  return on.filter(w => !wordState(l, w).known).slice(0, ACTIVE_WORDS)
+export function activeItems(l: Learner, on: string[]): string[] {
+  const fresh = on.filter(i => !itemState(l, i).known)
+  return [...fresh.filter(i => !isLetter(i)).slice(0, ACTIVE), ...fresh.filter(isLetter).slice(0, ACTIVE)]
 }
 
-// Higher = easier to confuse. Used so checks need real reading, not just "the long one".
+const LOOK_ALIKE = ['OCGDU', 'PRBD', 'MNWH', 'ELTI', 'XYKAW', 'JULI', 'SCGB']
+const SOUND_ALIKE = ['BCDEGPT', 'AHJK', 'IY', 'MN', 'SX', 'UW']
+const together = (groups: string[], a: string, b: string) => groups.some(g => g.includes(a) && g.includes(b))
+export const soundsAlike = (a: string, b: string) => isLetter(a) && isLetter(b) && together(SOUND_ALIKE, a, b)
+
+// Higher = easier to mix up by eye.
 export function similarity(a: string, b: string): number {
+  if (isLetter(a)) return together(LOOK_ALIKE, a, b) ? 1 : 0
   const shared = new Set([...a].filter(c => b.includes(c))).size
   return shared + (a[0] === b[0] ? 2 : 0) + (a[a.length - 1] === b[b.length - 1] ? 1 : 0) - Math.abs(a.length - b.length)
 }
 
-export function makeTiles(word: string, level: Level, rng: Rng = Math.random): string[] {
-  const letters = [...word]
-  const total = level <= 1 ? letters.length : Math.max(5, letters.length + (level === 2 ? 1 : 2))
-  const extras = shuffle([...'ABCDEFGHIKLMNOPRSTUW'].filter(c => !letters.includes(c)), rng)
-  const tiles = [...letters, ...extras.slice(0, total - letters.length)]
-  // Never hand him the word already spelled out left to right.
-  for (let i = 0; i < 20; i++) {
-    const s = shuffle(tiles, rng)
-    if (!s.join('').startsWith(word)) return s
-  }
-  return [...tiles].reverse()
+// Easy: things that look different. Hard: things that look alike, so he has to look at the whole word.
+export function makeChoices(item: string, count: number, hard: boolean, l: Learner, on: string[], rng: Rng = Math.random): string[] {
+  // Letters whose names sound alike are never offered together: a miss should mean "didn't know", not "didn't hear".
+  const pool = (isLetter(item) ? LETTERS : ALL_WORDS).filter(x => x !== item && !soundsAlike(item, x))
+  const ranked = shuffle(pool, rng).sort((a, b) => (similarity(item, b) - similarity(item, a)) * (hard ? 1 : -1))
+  const near = ranked.slice(0, hard ? 4 : 8)
+  // One he has already practised, so the answer is not simply the only one he has seen before.
+  const seen = shuffle((hard ? pool : near).filter(x => on.includes(x) && itemState(l, x).lastStep >= 0), rng).slice(0, 1)
+  const rest = shuffle(near.filter(x => !seen.includes(x)), rng)
+  return shuffle([item, ...[...seen, ...rest].slice(0, count - 1)], rng)
 }
 
-export function makeChoices(word: string, l: Learner, on: string[], rng: Rng = Math.random): string[] {
-  const others = ALL_WORDS.filter(w => w !== word)
-  // Practised words first, so the answer is never simply the only one he has seen before.
-  const practised = shuffle(on.filter(w => w !== word && wordState(l, w).lastStep >= 0), rng).slice(0, 2)
-  const lookalikes = others
-    .filter(w => !practised.includes(w))
-    .sort((a, b) => similarity(word, b) - similarity(word, a))
-    .slice(0, 4)
-  const picks = [...practised, ...shuffle(lookalikes, rng)].slice(0, CHOICES - 1)
-  return shuffle([word, ...picks], rng)
-}
+const step = (kind: Kind, item: string, choices: string[], correction = false, check = false): Step =>
+  ({ kind, item, choices, correction, check })
 
-export const buildStep = (word: string, level: Level, correction = false, rng: Rng = Math.random): Step =>
-  ({ kind: 'build', word, level, tiles: makeTiles(word, level, rng), correction })
+// After a miss he matches the same item with it in view: a guess leads to teaching, not a prize.
+export const correctionStep = (item: string, l: Learner, on: string[], rng: Rng = Math.random): Step =>
+  step('match', item, makeChoices(item, 3, false, l, on, rng), true)
 
-export function nextStep(l: Learner, on: string[], last: string | null, rng: Rng = Math.random): Step | null {
-  const oldestFirst = (ws: string[]) => [...ws].sort((a, b) => wordState(l, a).lastStep - wordState(l, b).lastStep)
-  const known = oldestFirst(on.filter(w => wordState(l, w).known))
-  const learning = oldestFirst(activeWords(l, on))
-  const notLast = (ws: string[]) => ws.find(w => w !== last)
+export function nextStep(l: Learner, on: string[], last: string | null, signs: string[] = [], rng: Rng = Math.random): Step | null {
+  // Letters and words take turns.
+  const wantLetter = l.steps % 2 === 1
+  const turn = on.filter(i => isLetter(i) === wantLetter)
+  const pool = turn.some(i => i !== last) ? turn : on
+  const oldestFirst = (xs: string[]) => [...xs].sort((a, b) => itemState(l, a).lastStep - itemState(l, b).lastStep)
+  const known = oldestFirst(pool.filter(i => itemState(l, i).known))
+  const learning = oldestFirst(activeItems(l, pool))
+  const notLast = (xs: string[]) => xs.find(i => i !== last)
 
-  const review = l.steps % 4 === 3 || learning.length === 0
-  const word = (review && notLast(known)) || notLast(learning) || notLast(known) || on[0]
-  if (!word) return null
+  const review = Math.floor(l.steps / 2) % 3 === 2
+  const item = (review && notLast(known)) || notLast(learning) || notLast(known) || on[0]
+  if (!item) return null
 
-  const s = wordState(l, word)
-  if (s.known || (s.level >= 2 && s.lastKind === 'build')) {
-    return { kind: 'check', word, choices: makeChoices(word, l, on, rng) }
+  const s = itemState(l, item)
+  if (!s.known && s.level === 0) return step('meet', item, [item])
+  if (!s.known && s.level === 1) return step('match', item, makeChoices(item, 3, false, l, on, rng))
+  if (!s.known && s.level === 2) return step('find', item, makeChoices(item, 3, false, l, on, rng))
+  if (signs.includes(item) && s.lastKind === 'find') {
+    const others = shuffle(signs.filter(x => x !== item), rng).slice(0, CHOICES - 1)
+    return step('sign', item, shuffle([item, ...others], rng))
   }
-  return buildStep(word, s.level, false, rng)
+  return step('find', item, makeChoices(item, CHOICES, true, l, on, rng), false, true)
 }
 
 export function meetsKnown(checks: Check[]): boolean {
@@ -113,27 +120,25 @@ export function meetsKnown(checks: Check[]): boolean {
     && new Set(recent.map(c => c.day)).size >= 2
 }
 
-const put = (l: Learner, word: string, s: WordState): Learner =>
-  ({ steps: l.steps + 1, words: { ...l.words, [word]: { ...s, lastStep: l.steps } } })
-
-export function recordBuild(l: Learner, word: string, mistakes: number, usedHelp: boolean): Learner {
-  const s = wordState(l, word)
-  const clean = mistakes === 0 && !usedHelp
-  let { level, streak } = s
-  if (clean) {
-    streak += 1
-    if (streak >= 2 && level < 3) { level = (level + 1) as Level; streak = 0 }
-  } else {
-    streak = 0
-    if (mistakes >= 2 && level > 0) level = (level - 1) as Level
+// `ok` means right on the first tap.
+export function record(l: Learner, s: Step, ok: boolean, day: string): Learner {
+  if (s.correction) return l
+  const st = itemState(l, s.item)
+  let { level, streak, misses, checks, known } = st
+  if (s.check) checks = [...checks, { day, ok }].slice(-KEEP_CHECKS)
+  if (s.kind !== 'sign') {
+    streak = ok ? streak + 1 : 0
+    misses = ok ? 0 : misses + 1
+    if (level < 3 && streak >= TO_LEVEL_UP[level]) { level = (level + 1) as Level; streak = 0 }
+    if (misses >= 2 && level > 1) { level = (level - 1) as Level; misses = 0; streak = 0 }
   }
-  return put(l, word, { ...s, level, streak, lastKind: 'build' })
-}
-
-export function recordCheck(l: Learner, word: string, ok: boolean, day: string): Learner {
-  const s = wordState(l, word)
-  const checks = [...s.checks, { day, ok }].slice(-KEEP_CHECKS)
-  // A known word that is missed goes back into practice and has to earn its place again.
-  if (s.known && !ok) return put(l, word, { ...s, checks, known: false, level: 2, streak: 0, lastKind: 'check' })
-  return put(l, word, { ...s, checks, known: s.known || meetsKnown(checks), lastKind: 'check' })
+  // A known item that is missed goes back into practice and has to earn its place again.
+  if (s.check) {
+    if (known && !ok) { known = false; level = 2; streak = 0; misses = 0 }
+    else known = known || meetsKnown(checks)
+  }
+  return {
+    steps: l.steps + 1,
+    words: { ...l.words, [s.item]: { level, streak, misses, checks, known, lastStep: l.steps, lastKind: s.kind } },
+  }
 }

@@ -1,39 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
-import { clip, play, preload, stop } from '../lib/audio'
-import { buildStep, LESSON_STEPS, nextStep, recordBuild, recordCheck, type Step } from '../lib/lesson'
-import { getData, setData, today } from '../lib/store'
-import { Build } from './Build'
-import { Check } from './Check'
+import { useEffect, useState } from 'react'
+import { clip, intro, name, play, preload, reward, stop } from '../lib/audio'
+import { correctionStep, LESSON_STEPS, nextStep, record, type Step } from '../lib/lesson'
+import { getData, practising, setData, today } from '../lib/store'
+import { ALL_WORDS } from '../lib/words'
+import { hasPicture } from '../Picture'
+import { Meet } from './Meet'
+import { Pick } from './Pick'
+
+const SIGNS = ALL_WORDS.filter(hasPicture)
+const choose = (last: string | null) => nextStep(getData().learner, practising(getData()), last, SIGNS)
 
 export function Lesson({ onExit }: { onExit: () => void }) {
   const [n, setN] = useState(0) // finished steps, not counting corrections
   const [turn, setTurn] = useState(0) // remounts the step component every time
-  const [step, setStep] = useState<Step | null>(() => nextStep(getData().learner, getData().on, null))
+  const [step, setStep] = useState<Step | null>(() => choose(null))
   const over = n >= LESSON_STEPS || !step
-  const lastWord = useRef<string | null>(null)
 
   useEffect(() => () => stop(), [])
   useEffect(() => { if (over) void play(clip.great) }, [over])
-  useEffect(() => {
-    if (step) preload([clip.word(step.word), clip.meaning(step.word), clip.teach(step.word), ...[...step.word].map(clip.letter)])
-  }, [step])
+  useEffect(() => { if (step) preload([intro(step.item), name(step.item), reward(step.item)]) }, [step])
 
-  const go = (s: Step | null) => { setStep(s); setTurn(t => t + 1) }
-  const advance = (word: string) => {
-    lastWord.current = word
+  const done = (s: Step, ok: boolean) => {
+    const learner = record(getData().learner, s, ok, today())
+    setData({ learner })
+    setTurn(t => t + 1)
+    if (!ok && (s.kind === 'find' || s.kind === 'sign')) {
+      setStep(correctionStep(s.item, learner, practising(getData())))
+      return
+    }
     setN(n + 1)
-    go(nextStep(getData().learner, getData().on, word))
-  }
-
-  const built = (s: Extract<Step, { kind: 'build' }>, mistakes: number, helped: boolean) => {
-    if (!s.correction) setData({ learner: recordBuild(getData().learner, s.word, mistakes, helped) })
-    advance(s.word)
-  }
-  const checked = (word: string, ok: boolean) => {
-    setData({ learner: recordCheck(getData().learner, word, ok, today()) })
-    // After a miss he builds that word with it in view: a guess leads to practice, not a prize.
-    if (ok) advance(word)
-    else go(buildStep(word, 1, true))
+    setStep(choose(s.item))
   }
 
   return (
@@ -54,9 +50,9 @@ export function Lesson({ onExit }: { onExit: () => void }) {
           </svg>
           <span>Julian</span>
         </button>
-      ) : step.kind === 'build'
-        ? <Build key={turn} step={step} onDone={(m, h) => built(step, m, h)} />
-        : <Check key={turn} step={step} onDone={ok => checked(step.word, ok)} />}
+      ) : step.kind === 'meet'
+        ? <Meet key={turn} item={step.item} onDone={() => done(step, true)} />
+        : <Pick key={turn} step={step} onDone={ok => done(step, ok)} />}
     </main>
   )
 }

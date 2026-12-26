@@ -1,6 +1,7 @@
 // One shared <audio> element plays everything. iPad Safari only allows sound from an element
 // that was first started by a tap, and play() must run in the tap itself with no await before it.
 import { getData } from './store'
+import { isLetter } from './words'
 
 export const clip = {
   word: (w: string) => `word/${w}`,
@@ -11,6 +12,11 @@ export const clip = {
   great: 'say/great',
   solo: 'say/solo',
 }
+
+// The same moments for a letter or a word.
+export const intro = (item: string) => isLetter(item) ? clip.letter(item) : clip.teach(item)
+export const name = (item: string) => isLetter(item) ? clip.letter(item) : clip.word(item)
+export const reward = (item: string) => isLetter(item) ? clip.letter(item) : clip.meaning(item)
 
 const MAX_MS = 7000 // a stalled download must never freeze the lesson
 
